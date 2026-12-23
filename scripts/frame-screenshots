@@ -8,6 +8,10 @@
 //  iPhone 6.9" 1320 × 2868, iPad 13" 2064 × 2752. CoreGraphics + AppKit only: no external
 //  tools, nothing is uploaded anywhere.
 //
+//  Every iPhone 6.9" frame is also written as a 1206 × 2622 copy to <out>/<locale>/iphone-6-3/:
+//  App Store Connect's "iPhone with Dynamic Island (medium display)" slot rejects 1320 × 2868
+//  (spec 18, note at the end). See `derivedSizes`.
+//
 //  Usage (from the repo root):
 //    scripts/frame-screenshots [--variant a|b] [--locales en-US,ru] [--frames S1,S2]
 //                              [--out <folder>] [--contact-sheet <file.png>]
@@ -408,6 +412,28 @@ func render(screenshot: CGImage, frame: Frame, style: DeviceStyle, variant: Stri
     return context.makeImage()!
 }
 
+// MARK: - Derived sizes
+
+/// Extra sizes made from a finished frame, by output folder name: raw device folder → (folder, size).
+/// 1206 × 2622 has nearly the 6.9" aspect ratio (0.4599 vs 0.4603), so the frame is scaled
+/// uniformly to the target height (× 0.9142) and centered: under 0.4 px is cut from each side,
+/// nothing is stretched.
+let derivedSizes: [String: [(folder: String, size: CGSize)]] = [
+    "iphone-6-9": [(folder: "iphone-6-3", size: CGSize(width: 1206, height: 2622))]
+]
+
+/// A high-quality downscale of `image` to `size`: uniform scale to cover, centered crop.
+func resampled(_ image: CGImage, to size: CGSize) -> CGImage {
+    let source = CGSize(width: image.width, height: image.height)
+    let scale = max(size.width / source.width, size.height / source.height)
+    let drawn = CGSize(width: source.width * scale, height: source.height * scale)
+    let context = makeContext(size)
+    context.interpolationQuality = .high
+    context.draw(image, in: CGRect(x: (size.width - drawn.width) / 2, y: (size.height - drawn.height) / 2,
+                                   width: drawn.width, height: drawn.height))
+    return context.makeImage()!
+}
+
 // MARK: - Contact sheet
 
 /// `rows`: the frames of one locale and device class each, drawn top to bottom.
@@ -466,6 +492,12 @@ for locale in locales {
             try savePNG(image, to: target)
             produced[produced.count - 1].append(image)
             print("\(target.path) \(image.width)×\(image.height)")
+            for derived in derivedSizes[device] ?? [] {
+                let small = resampled(image, to: derived.size)
+                let smallTarget = outRoot.appending(path: "\(locale)/\(derived.folder)/\(file)")
+                try savePNG(small, to: smallTarget)
+                print("\(smallTarget.path) \(small.width)×\(small.height)")
+            }
         }
     }
 }
